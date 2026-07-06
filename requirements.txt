@@ -1,0 +1,8 @@
+streamlit
+requests
+flask
+selenium
+webdriver-manager
+google-generativeai
+Pillow
+pywin32

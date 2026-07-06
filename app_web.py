@@ -1,0 +1,498 @@
+import streamlit as st
+import requests
+import time
+import auth
+import pandas as pd
+import re
+
+# ==========================================
+# 1. CONFIGURAÇÃO DA PÁGINA
+# ==========================================
+st.set_page_config(page_title="Envio B.I. - Dashboard Web", layout="wide")
+
+# Inicia o banco de dados de segurança e executa migrations se necessário
+auth.iniciar_db()
+
+URL_BASE = "https://these-underfoot-radar.ngrok-free.dev" 
+TOKEN = "aa44a61baa7cf0ff8c1e7a2d46807fb4932ec091faccbb4ec5561b885e9bba34"
+DIAS_SEMANA = {0: "Seg", 1: "Ter", 2: "Qua", 3: "Qui", 4: "Sex", 5: "Sáb", 6: "Dom"}
+
+# ==========================================
+# 2. FUNÇÕES DE COMUNICAÇÃO
+# ==========================================
+def buscar_dados():
+    try:
+        req = requests.get(f"{URL_BASE}/dados", params={"token": TOKEN}, timeout=5)
+        return req.json() if req.status_code == 200 else None
+    except:
+        return None
+
+def salvar_dados(novos_dados):
+    try:
+        res = requests.post(f"{URL_BASE}/salvar_dados", json={"token": TOKEN, "dados": novos_dados})
+        return res.status_code == 200
+    except:
+        return False
+
+# ==========================================
+# 3. SISTEMA DE LOGIN SEGURO
+# ==========================================
+def tela_login():
+    if 'logged_in' not in st.session_state: 
+        st.session_state['logged_in'] = False
+    if 'user_data' not in st.session_state: 
+        st.session_state['user_data'] = {}
+
+    if st.session_state['logged_in']:
+        user_email = st.session_state['user_data'].get('email', 'Usuario')
+        user_name = st.session_state['user_data'].get('nome', 'Usuário')
+        user_class = st.session_state['user_data'].get('classe', 'user').lower()
+        
+        with st.sidebar:
+            st.info(f"👤 **{user_name}**\n\n📧 {user_email}\n\nNível: {user_class.upper()}")
+            st.divider()
+            if st.button("🔓 Sair / Logout", use_container_width=True):
+                st.session_state.clear() 
+                st.rerun()
+        return True
+
+    # --- TELA DE LOGIN ---
+    st.markdown("<br><br><h1 style='text-align: center;'> Envio B.I. - Acesso Restrito 🔐</h1>", unsafe_allow_html=True)
+    
+    usuarios_existentes = auth.listar_usuarios()
+    if not usuarios_existentes:
+        st.warning("⚠️ O banco de dados está vazio. O primeiro login preenchido abaixo será registrado como o Administrador Master.")
+
+    c1, c2, c3 = st.columns([1, 1.5, 1])
+    with c2:
+        container = st.container(border=True)
+        container.subheader("Credenciais")
+        email_input = container.text_input("Email")
+        senha_input = container.text_input("Senha", type="password")
+
+        if container.button("Entrar", type="primary", use_container_width=True):
+            if not usuarios_existentes and email_input and senha_input:
+                auth.cadastrar_usuario("Administrador Master", email_input, senha_input, "ADM")
+                st.success("Administrador Master criado! Faça login novamente para entrar.")
+                time.sleep(2)
+                st.rerun()
+            else:
+                dados_usuario = auth.verificar_login(email_input, senha_input)
+                if dados_usuario:
+                    if not dados_usuario.get('ativo', True):
+                        container.error("Este usuário está inativo. Contate o administrador.")
+                    else:
+                        st.session_state['user_data'] = dados_usuario
+                        st.session_state['email_usuario'] = dados_usuario.get('email')
+                        st.session_state['logged_in'] = True
+                        st.success("Acesso Permitido!")
+                        time.sleep(0.5)
+                        st.rerun()
+                else:
+                    container.error("Email ou Senha incorretos.")
+                
+    return False
+
+# ==========================================
+# 4. PAINEL WEB (SÓ RODA SE O LOGIN FOR TRUE)
+# ==========================================
+if tela_login():
+    
+    dados_matriz = buscar_dados()
+    user_name = st.session_state['user_data'].get('nome', 'Usuário')
+    user_class = st.session_state['user_data'].get('classe', 'user').lower()
+    is_adm = 'adm' in str(user_class).lower()
+
+    if dados_matriz is None:
+        st.error("❌ Conexão perdida com a Matriz na porta 5001. Verifique se o robô local está rodando.")
+    else:
+        # --- BARRA LATERAL CONFIGURADA (GLOBAL) ---
+        st.sidebar.title("🤖 Controle Mestre")
+        
+        # O seletor global agora fica aqui para controlar todos os disparos
+        navegador_escolhido = st.sidebar.radio("🌐 Navegador da Automação:", ["Chrome", "Firefox"], horizontal=True)
+        st.sidebar.divider()
+        
+        if st.sidebar.button("⚡ Forçar Envio de TUDO", type="primary", use_container_width=True):
+            with st.sidebar.spinner("Enviando comando..."):
+                try:
+                    # Enviando operador e navegador selecionado
+                    payload = {"token": TOKEN, "comando": "tudo", "usuario": user_name, "navegador": navegador_escolhido.lower()}
+                    res = requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=3)
+                except:
+                    st.sidebar.error("Matriz não respondeu.")
+
+        # --- CONTROLE DE ABAS ---
+        lista_abas = ["📋 Relatórios Cadastrados", "➕ Cadastrar Novo Relatório", "📜 Monitorar Logs"]
+        if is_adm:
+            lista_abas.extend(["👥 Controle de Usuarios", "💀🔌 Controle Matriz"])
+            
+        tabs = st.tabs(lista_abas)
+        
+        # === ABA 0: GERENCIAR E EDITAR ===
+        with tabs[0]:
+            st.subheader("Gerenciar Relatórios")
+            col_busca, col_fila = st.columns([1.5, 2.5])
+
+            with col_busca:
+                termo_busca = st.text_input("🔍 Pesquisar por Título, Grupo ou Destinatário...", "").lower()
+
+            with col_fila:
+                with st.container(border=True):
+                    st.markdown("**🚀 Gerador de Fila de Envio**")
+                    grupos_existentes = sorted(list(set([r.get('group', 'SEM GRUPO').strip() for r in dados_matriz if r.get('group')])))
+                    grupos_selecionados = st.multiselect("Adicionar Grupos inteiros:", grupos_existentes, placeholder="Ex: COMERCIAL, DIRETORIA")
+                    
+                    nomes_relatorios = {i: f"{r.get('title', 'Sem Título')} [{r.get('group', '')}]" for i, r in enumerate(dados_matriz)}
+                    relatorios_selecionados = st.multiselect("Adicionar Relatórios avulsos:", list(nomes_relatorios.keys()), format_func=lambda x: nomes_relatorios[x], placeholder="Escolha relatórios específicos...")
+                    
+                    indices_fila = [i for i, r in enumerate(dados_matriz) if r.get('group', '').strip() in grupos_selecionados]
+                    indices_fila.extend(relatorios_selecionados)
+                    indices_fila = list(set(indices_fila))
+                    
+                    if st.button(f"📤 Enviar Fila ({len(indices_fila)} relatórios)", type="primary", use_container_width=True, disabled=len(indices_fila)==0):
+                        with st.spinner("Transmitindo fila..."):
+                            try:
+                                usuario_atual = st.session_state.get("email_usuario", "Usuário Manual")
+                                # Payload atualizado com o navegador selecionado
+                                payload = {"token": TOKEN, "comando": "lote", "indices": indices_fila, "usuario": user_name, "navegador": navegador_escolhido.lower()}
+                                requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=3)
+                                st.success("Fila enviada!")
+                                time.sleep(2)
+                                st.rerun()
+                            except:
+                                st.error("Erro ao conectar à Matriz.")
+
+            st.divider()
+
+            for idx, relatorio in enumerate(dados_matriz):
+                texto_relatorio = f"{relatorio.get('title','')} {relatorio.get('group','')} {relatorio.get('destination','')}".lower()
+                if termo_busca and termo_busca not in texto_relatorio: continue
+                
+                with st.container(border=True):
+                    col_info, col_dias, col_acoes = st.columns([4, 2, 2])
+                    with col_info:
+                        st.markdown(f"#### **{relatorio.get('title', 'Sem Título')}**")
+                        st.caption(f"**Grupo:** {relatorio.get('group', '')} | **Destino:** {relatorio.get('destination', '')}")
+                    with col_dias:
+                        st.caption("**Horários:** " + ", ".join(relatorio.get("times", [])))
+                        status_ativo = relatorio.get("active", True)
+                        novo_status = st.checkbox("Ativado", value=status_ativo, key=f"active_{idx}")
+                        if novo_status != status_ativo:
+                            dados_matriz[idx]["active"] = novo_status
+                            salvar_dados(dados_matriz); st.rerun()
+                            
+                    with col_acoes:
+                        btn_c1, btn_c2 = st.columns(2)
+                        with btn_c1:
+                            if st.button("🚀", key=f"run_{idx}", use_container_width=True):
+                                try:
+                                    # Botão individual atualizado com navegador e utilizador
+                                    payload = {"token": TOKEN, "comando": "individual", "index": idx, "usuario": user_name, "navegador": navegador_escolhido.lower()}
+                                    requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=3)
+                                    st.toast("Disparo iniciado!")
+                                except:
+                                    st.error("Erro.")
+                        with btn_c2:
+                            if st.button("🗑️", key=f"del_{idx}", use_container_width=True):
+                                dados_matriz.pop(idx)
+                                salvar_dados(dados_matriz); st.rerun()
+
+                    with st.expander("✏️ Editar Configurações"):
+                        ed_col1, ed_col2 = st.columns(2)
+                        with ed_col1:
+                            e_tit = st.text_input("Título", value=relatorio.get('title', ''), key=f"etit_{idx}")
+                            e_url = st.text_input("Link PowerBI", value=relatorio.get('url', ''), key=f"eurl_{idx}")
+                            e_dest = st.text_input("Destinatário Whats", value=relatorio.get('destination', ''), key=f"edest_{idx}")
+                        with ed_col2:
+                            e_grup = st.text_input("Grupo", value=relatorio.get('group', ''), key=f"egrup_{idx}")
+                            e_dias = st.multiselect("Dias da Semana", options=list(DIAS_SEMANA.keys()), format_func=lambda x: DIAS_SEMANA[x], default=relatorio.get("days", []), key=f"edias_{idx}")
+                            e_horas = st.text_input("Horários", value=", ".join(relatorio.get("times", [])), key=f"ehoras_{idx}")
+                            
+                        if st.button("💾 Salvar Alterações", type="secondary", key=f"save_{idx}"):
+                            dados_matriz[idx].update({'title': e_tit, 'url': e_url, 'destination': e_dest, 'group': e_grup, 'days': e_dias, 'times': [h.strip() for h in e_horas.split(",") if h.strip()]})
+                            salvar_dados(dados_matriz); st.success("Editado!"); st.rerun()
+
+        # === ABA 1: CADASTRAR NOVO RELATÓRIO ===
+        with tabs[1]:
+            st.subheader("➕ Cadastro de Novo Relatório")
+            with st.form("form_cadastro", clear_on_submit=True):
+                col_c1, col_c2 = st.columns(2)
+                
+                with col_c1:
+                    novo_titulo = st.text_input("Título do Relatório", placeholder="Ex: VOLUME LUBRAX")
+                    nova_url = st.text_input("Link do Power BI", placeholder="https://app.powerbi.com/...")
+                    nova_keyword = st.text_input("Palavra-chave (Gemini)", placeholder="Ex: VOLUME")
+                    novo_destino = st.text_input("Destinatário", placeholder="Ex: Diretoria")
+                    
+                with col_c2:
+                    novo_admin = st.text_input("Administrador do Grupo", placeholder="Ex: Alinhamentos BI")
+                    novo_grupo = st.text_input("Grupo (Categorização)", placeholder="Ex: DIRETORIA")
+                    dias_selecionados = st.multiselect("Dias de Execução", options=list(DIAS_SEMANA.keys()), format_func=lambda x: DIAS_SEMANA[x], default=[0, 1, 2, 3, 4])
+                    horas_input = st.text_input("Horários (ex: 08:00, 12:30)", placeholder="08:00, 12:30")
+                
+                if st.form_submit_button("➕ Salvar Novo Relatório", type="primary"):
+                    if not novo_titulo or not nova_url or not novo_destino:
+                        st.error("Preencha Título, Link e Destinatário.")
+                    else:
+                        lista_horas = [h.strip() for h in horas_input.split(",") if h.strip()]
+                        dados_matriz.append({"title": novo_titulo, "url": nova_url, "keyword": nova_keyword, "destination": novo_destino, "admin": novo_admin, "group": novo_grupo, "active": True, "days": dias_selecionados, "times": lista_horas, "last_run": {}})
+                        if salvar_dados(dados_matriz): st.success("Cadastrado!"); st.rerun()
+
+        # === ABA 2: MONITORAR LOGS ===
+        with tabs[2]:
+            st.subheader("📜 Relatório de Atividades e Tarefas")
+            st.info("Histórico estruturado de execução do robô na máquina Matriz.")
+            
+            col_btn, _ = st.columns([1, 3])
+            with col_btn:
+                if st.button("🔄 Carregar / Atualizar Logs", use_container_width=True):
+                    try:
+                        resp = requests.get(f"{URL_BASE}/logs", params={"token": TOKEN}, timeout=5)
+                        if resp.status_code == 200:
+                            st.session_state["historico_logs"] = resp.json().get("logs", "")
+                        else:
+                            st.error("Erro ao buscar logs da matriz.")
+                    except Exception as e:
+                        st.error(f"Falha ao comunicar com a Matriz: {e}")
+
+            if "historico_logs" in st.session_state and st.session_state["historico_logs"].strip():
+                logs_puros = st.session_state["historico_logs"]
+                linhas = logs_puros.strip().split('\n')
+                dados_tabela = []
+                
+                # --- A MEMÓRIA DO PAINEL BLINDADA ---
+                usuario_atual_memoria = "Sistema (Automático)" 
+
+                for linha in linhas:
+                    if not linha.strip(): continue
+
+                    # Extração da data
+                    match_data = re.search(r'(\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}|\d{2}/\d{2}\s\d{2}:\d{2}:\d{2})', linha)
+                    if match_data:
+                        data_hora = match_data.group(1)
+                        mensagem = linha.replace(data_hora, '').strip(' -[]|')
+                    else:
+                        data_hora = "Sem data"
+                        mensagem = linha.strip()
+
+                    # --- DETECÇÃO INTELIGENTE DO USUÁRIO ---
+                    msg_lower = mensagem.lower()
+                    
+                    # REGRA CORRIGIDA: Captura o nome em QUALQUER linha que tenha "operador:"
+                    if "operador:" in msg_lower:
+                        import re
+                        match = re.search(r'operador:\s*([^|]+)', mensagem, re.IGNORECASE)
+                        if match:
+                            nome_operador = match.group(1).strip()
+                            # Só muda a memória se não for o sistema automático
+                            if "sistema" not in nome_operador.lower():
+                                usuario_atual_memoria = nome_operador
+
+                    usuario_da_linha = usuario_atual_memoria
+
+                    # Zera a memória no final do processamento
+                    if "encerrando" in msg_lower or "finalizado" in msg_lower or "fim do processamento" in msg_lower:
+                        usuario_atual_memoria = "Sistema (Automático)"
+
+                    # --- IDENTIFICADOR DE STATUS ---
+                    status = "Info ℹ️"
+                    if "erro" in msg_lower or "falha" in msg_lower or "inesperadamente" in msg_lower:
+                        status = "Erro ❌"
+                    elif "concluído" in msg_lower or "sucesso" in msg_lower or "ok." in msg_lower or "limpo" in msg_lower:
+                        status = "Concluído ✅"
+                    elif "iniciando" in msg_lower or "recebida" in msg_lower or "preparar" in msg_lower or "disparando" in msg_lower:
+                        status = "Iniciado 🚀"
+
+                    dados_tabela.append({
+                        "Data/Hora": data_hora,
+                        "Usuário Comando": usuario_da_linha,
+                        "Tarefa": mensagem,
+                        "Status da Tarefa": status
+                    })
+
+                # --- EXIBIÇÃO DA TABELA COM DUPLO FILTRO ---
+                if dados_tabela:
+                    df_logs = pd.DataFrame(dados_tabela)
+                    
+                    # Padroniza todas as datas para "DD/MM" (converte as de YYYY-MM-DD)
+                    def padronizar_data(d):
+                        if d == "Sem data": return d
+                        data_curta = d.split(" ")[0]
+                        if "-" in data_curta:
+                            p = data_curta.split("-")
+                            if len(p) == 3: return f"{p[2]}/{p[1]}"
+                        return data_curta
+                        
+                    df_logs['Apenas_Data'] = df_logs['Data/Hora'].apply(padronizar_data)
+                    
+                    # Cria as listas pros menus suspensos
+                    dias_disponiveis = ["Todos"] + df_logs['Apenas_Data'].unique().tolist()
+                    usuarios_disponiveis = ["Todos"] + df_logs['Usuário Comando'].unique().tolist()
+                    
+                    # Coloca os filtros lado a lado
+                    col_filtro_dia, col_filtro_user, _ = st.columns([1, 1, 2])
+                    
+                    with col_filtro_dia:
+                        dia_selecionado = st.selectbox("📅 Filtrar por Dia", dias_disponiveis)
+                        
+                    with col_filtro_user:
+                        user_selecionado = st.selectbox("👤 Filtrar por Usuário", usuarios_disponiveis)
+
+                    # Aplica os dois filtros
+                    df_filtrado = df_logs.copy()
+                    if dia_selecionado != "Todos":
+                        df_filtrado = df_filtrado[df_filtrado['Apenas_Data'] == dia_selecionado]
+                    if user_selecionado != "Todos":
+                        df_filtrado = df_filtrado[df_filtrado['Usuário Comando'] == user_selecionado]
+
+                    
+                    # 3. Exibição da Tabela Limpa
+                    df_filtrado = df_filtrado.drop(columns=['Apenas_Data'])
+                    st.dataframe(df_filtrado, use_container_width=True, hide_index=True)
+
+                    # --- FUNÇÃO DE LIMPEZA PARA O CSV ---
+                    import unicodedata
+                    import re
+
+                    def limpar_texto_csv(texto):
+                        if not isinstance(texto, str): return texto
+                        # 1. Remove acentos (Ex: á -> a, ç -> c)
+                        texto_sem_acento = ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn')
+                        # 2. Mantém apenas letras, números, espaços e pontuações básicas do teclado (remove emojis e símbolos)
+                        texto_limpo = re.sub(r'[^\x20-\x7E]', '', texto_sem_acento)
+                        return texto_limpo.strip()
+
+                    # Criamos uma cópia do DataFrame apenas para tratar os dados de exportação
+                    df_exportar = df_filtrado.copy()
+                    for col in df_exportar.columns:
+                        df_exportar[col] = df_exportar[col].apply(limpar_texto_csv)
+
+                    # Gera o arquivo CSV usando a tabela limpa
+                    csv = df_exportar.to_csv(index=False, sep=';', encoding='utf-8-sig')
+                    
+                    # Nome do arquivo dinâmico
+                    nome_arquivo = f"logs_{dia_selecionado.replace('/', '-')}"
+                    if user_selecionado != "Todos":
+                        nome_arquivo += f"_{user_selecionado.replace(' ', '')}"
+                        
+                    st.download_button(
+                        label="📥 Exportar Relatório Filtrado (CSV)",
+                        data=csv,
+                        file_name=f"{nome_arquivo}.csv",
+                        mime="text/csv",
+                        type="primary"
+                    )
+
+        # === ABAS EXCLUSIVAS ADMINISTRATIVAS ===
+        if is_adm:
+            # === ABA 3: GESTÃO DE USUÁRIOS ===
+            with tabs[3]:
+                st.subheader("👥 Gerenciamento de Usuários")
+                sub_abas = st.tabs(["🆕 Cadastrar Usuário", "✏️ Editar / Inativar / Resetar"])
+                
+                with sub_abas[0]:
+                    with st.form("cadastro_novo_usuario_completo", clear_on_submit=True):
+                        c_nome = st.text_input("Nome Completo")
+                        c_email = st.text_input("E-mail corporativo")
+                        c_senha = st.text_input("Senha Inicial", type="password")
+                        c_classe = st.selectbox("Perfil de Acesso", ["user", "ADM"])
+                        
+                        if st.form_submit_button("💾 Salvar Novo Usuário"):
+                            if c_nome and c_email and c_senha:
+                                if c_email.lower().strip() in auth.listar_usuarios():
+                                    st.error("❌ Erro: Este e-mail já está cadastrado no sistema.")
+                                else:
+                                    if auth.cadastrar_usuario(c_nome, c_email, c_senha, c_classe):
+                                        st.success("🎉 Usuário criado com sucesso!")
+                                        time.sleep(1); st.rerun()
+                            else:
+                                st.warning("Preencha todos os campos.")
+
+                with sub_abas[1]:
+                    usuarios_lista = auth.listar_usuarios_detalhes() 
+                    if usuarios_lista:
+                        opcoes_usuarios = {u['email']: f"{u['email']} (Permissão: {u['classe']})" for u in usuarios_lista}
+                        user_sel_email = st.selectbox("Selecione o usuário para gerenciar:", list(opcoes_usuarios.keys()), format_func=lambda x: opcoes_usuarios[x])
+                        
+                        dados_sel = next(item for item in usuarios_lista if item["email"] == user_sel_email)
+                        
+                        with st.form("form_edicao_usuario"):
+                            st.markdown(f"### Editando Perfil: {dados_sel['email']}")
+                            
+                            # Usamos .get('nome', '') para evitar o erro se o campo estiver vazio no banco
+                            ed_nome = st.text_input("Alterar Nome", value=dados_sel.get('nome', ''))
+                            ed_email = st.text_input("Alterar E-mail", value=dados_sel.get('email', ''))
+                            ed_classe = st.selectbox("Alterar Perfil", ["user", "ADM"], index=0 if dados_sel.get('classe') == 'user' else 1)
+                            ed_ativo = st.checkbox("Usuário Ativo", value=bool(dados_sel.get('ativo', 1)))
+                            
+                            st.markdown("---")
+                            nova_senha_reset = st.text_input("Forçar Nova Senha", type="password")
+                            
+                            if st.form_submit_button("💾 Aplicar Modificações"):
+                                if not ed_nome or not ed_email:
+                                    st.error("Nome e E-mail não podem ficar vazios.")
+                                else:
+                                    # Aqui chamamos a função que ajustamos no auth.py
+                                    auth.atualizar_usuario_completo(dados_sel['email'], ed_nome, ed_email, ed_classe, 1 if ed_ativo else 0)
+                                    if nova_senha_reset:
+                                        auth.redefinir_senha_usuario(ed_email, nova_senha_reset)
+                                    st.success("✅ Cadastro atualizado!")
+                                    time.sleep(1); st.rerun()
+                    else:
+                        st.info("Nenhum usuário cadastrado para exibir.")
+
+            # === ABA 4: CONTROLE DA MATRIZ ===
+            with tabs[4]:
+                st.markdown("### ⚙️ Centro de Controle da Matriz")
+                st.write("Gerenciamento crítico de energia e conexões remotas.")
+                st.divider()
+                
+                # --- CARDS DE DESLIGAMENTO ---
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    with st.container(border=True):
+                        st.markdown("####  ❌💻 Servidor & Ngrok")
+                        st.caption("Encerra a automação e o túnel de conexão.")
+                        if st.button("Desligar Servidor Matriz", use_container_width=True, type="secondary"):
+                            try:
+                                requests.post(f"{URL_BASE}/desligar_servidor", json={"token": TOKEN}, timeout=2)
+                                st.warning("⏳ Comando enviado com sucesso!")
+                            except:
+                                st.warning("⏳ Comando disparado (Conexão cortada).")
+
+                with col2:
+                    with st.container(border=True):
+                        st.markdown("#### 💀🔌 Máquina Física (Windows)")
+                        st.caption("Desliga o computador host imediatamente.")
+                        if st.button("DESLIGAR WINDOWS AGORA", use_container_width=True, type="primary"):
+                            try:
+                                requests.post(f"{URL_BASE}/desligar_maquina", json={"token": TOKEN}, timeout=2)
+                                st.error("💀 O Windows iniciará o desligamento em instantes.")
+                            except:
+                                st.error("💀 Comando disparado (Conexão cortada).")
+                
+                st.info("💡 **Dica:** O desligamento da máquina física é irreversível. Certifique-se de salvar todas as planilhas abertas na Matriz antes de prosseguir.")
+                
+                st.divider()
+                
+                # --- LOGIN MANUAL NAVEGADOR ---
+                st.markdown("### 🔑 Credenciais e Login Manual")
+                st.write("Abra o navegador fisicamente na máquina matriz para ler o QR Code ou logar.")
+
+                navegador_escolhido = st.radio("🌐 Selecione o Navegador da Automação:", ["Firefox", "Chrome"], horizontal=True)
+
+                col_wpp, col_pbi = st.columns(2)
+                
+                with col_wpp:
+                    if st.button("💬 Logar WhatsApp", use_container_width=True):
+                        payload = {"token": TOKEN, "site": "whatsapp", "navegador": navegador_escolhido.lower()}
+                        requests.post(f"{URL_BASE}/abrir_site", json=payload)
+                        st.info("Navegador aberto na Matriz.")
+                        
+                with col_pbi:
+                    if st.button("📊 Logar Power BI", use_container_width=True):
+                        payload = {"token": TOKEN, "site": "powerbi", "navegador": navegador_escolhido.lower()}
+                        requests.post(f"{URL_BASE}/abrir_site", json=payload)
+                        st.info("Navegador aberto na Matriz.")
