@@ -6,30 +6,38 @@ import pandas as pd
 import re
 
 # ==========================================
-# 1. CONFIGURAÇÃO DA PÁGINA
+# 1. CONFIGURAÇÃO DA PÁGINA E ESTADOS
 # ==========================================
 st.set_page_config(page_title="Envio B.I. - Dashboard Web", layout="wide")
 
 # Inicia o banco de dados de segurança e executa migrations se necessário
 auth.iniciar_db()
 
-URL_BASE = "https://these-underfoot-radar.ngrok-free.dev" 
 TOKEN = "aa44a61baa7cf0ff8c1e7a2d46807fb4932ec091faccbb4ec5561b885e9bba34"
 DIAS_SEMANA = {0: "Seg", 1: "Ter", 2: "Qua", 3: "Qui", 4: "Sex", 5: "Sáb", 6: "Dom"}
+
+# Garante a persistência da tela atual na memória do Streamlit para evitar resets indesejados
+if "tela_atual" not in st.session_state:
+    st.session_state.tela_atual = "📋 Relatórios Cadastrados"
 
 # ==========================================
 # 2. FUNÇÕES DE COMUNICAÇÃO
 # ==========================================
+# Mudamos para ler a URL_BASE dinamicamente de dentro do session_state
 def buscar_dados():
+    if "url_ngrok" not in st.session_state or not st.session_state.url_ngrok:
+        return None
     try:
-        req = requests.get(f"{URL_BASE}/dados", params={"token": TOKEN}, timeout=5)
+        req = requests.get(f"{st.session_state.url_ngrok}/dados", params={"token": TOKEN}, timeout=5)
         return req.json() if req.status_code == 200 else None
     except:
         return None
 
 def salvar_dados(novos_dados):
+    if "url_ngrok" not in st.session_state or not st.session_state.url_ngrok:
+        return False
     try:
-        res = requests.post(f"{URL_BASE}/salvar_dados", json={"token": TOKEN, "dados": novos_dados})
+        res = requests.post(f"{st.session_state.url_ngrok}/salvar_dados", json={"token": TOKEN, "dados": novos_dados})
         return res.status_code == 200
     except:
         return False
@@ -98,39 +106,62 @@ def tela_login():
 # ==========================================
 if tela_login():
     
+    # --- INTERFACE DE CONEXÃO DO NGROK NA SIDEBAR ---
+    st.sidebar.markdown("### 🌐 Conexão com a Matriz")
+    st.session_state.url_ngrok = st.sidebar.text_input(
+        "Insira a URL do Ngrok Atual:", 
+        value="https://these-underfoot-radar.ngrok-free.dev",
+        placeholder="https://xxx.ngrok-free.dev"
+    ).strip().rstrip('/')
+
+    URL_BASE = st.session_state.url_ngrok
+
     dados_matriz = buscar_dados()
     user_name = st.session_state['user_data'].get('nome', 'Usuário')
     user_class = st.session_state['user_data'].get('classe', 'user').lower()
     is_adm = 'adm' in str(user_class).lower()
 
     if dados_matriz is None:
-        st.error("❌ Conexão perdida com a Matriz na porta 5001. Verifique se o robô local está rodando.")
+        st.error("❌ Conexão perdida com a Matriz. Verifique se o robô local está rodando e se a URL do Ngrok na barra lateral está correta.")
     else:
         # --- BARRA LATERAL CONFIGURADA (GLOBAL) ---
         st.sidebar.title("🤖 Controle Mestre")
-        
-        # O seletor global agora fica aqui para controlar todos os disparos
         navegador_escolhido = st.sidebar.radio("🌐 Navegador da Automação:", ["Chrome", "Firefox"], horizontal=True)
         st.sidebar.divider()
         
         if st.sidebar.button("⚡ Forçar Envio de TUDO", type="primary", use_container_width=True):
             with st.sidebar.spinner("Enviando comando..."):
                 try:
-                    # Enviando operador e navegador selecionado
                     payload = {"token": TOKEN, "comando": "tudo", "usuario": user_name, "navegador": navegador_escolhido.lower()}
                     res = requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=3)
                 except:
                     st.sidebar.error("Matriz não respondeu.")
 
-        # --- CONTROLE DE ABAS ---
+        # --- MENU DE NAVEGAÇÃO INTERNO VIA SIDEBAR E STATE ---
+        st.sidebar.markdown("### 🗺️ Menu de Navegação")
         lista_abas = ["📋 Relatórios Cadastrados", "➕ Cadastrar Novo Relatório", "📜 Monitorar Logs"]
         if is_adm:
             lista_abas.extend(["👥 Controle de Usuarios", "💀🔌 Controle Matriz"])
             
-        tabs = st.tabs(lista_abas)
-        
-        # === ABA 0: GERENCIAR E EDITAR ===
-        with tabs[0]:
+        # Garante que o index reflita sempre o estado correto da memória
+        if st.session_state.tela_atual not in lista_abas:
+            st.session_state.tela_atual = lista_abas[0]
+            
+        escolha_aba = st.sidebar.radio(
+            "Ir para a tela:", 
+            options=lista_abas, 
+            index=lista_abas.index(st.session_state.tela_atual)
+        )
+        st.session_state.tela_atual = escolha_aba
+
+        st.divider()
+
+        # ==========================================
+        # RENDERIZAÇÃO ISOLADA DAS TELAS (IF/ELIF)
+        # ==========================================
+
+        # === TELA 0: GERENCIAR E EDITAR ===
+        if st.session_state.tela_atual == "📋 Relatórios Cadastrados":
             st.subheader("Gerenciar Relatórios")
             col_busca, col_fila = st.columns([1.5, 2.5])
 
@@ -153,8 +184,6 @@ if tela_login():
                     if st.button(f"📤 Enviar Fila ({len(indices_fila)} relatórios)", type="primary", use_container_width=True, disabled=len(indices_fila)==0):
                         with st.spinner("Transmitindo fila..."):
                             try:
-                                usuario_atual = st.session_state.get("email_usuario", "Usuário Manual")
-                                # Payload atualizado com o navegador selecionado
                                 payload = {"token": TOKEN, "comando": "lote", "indices": indices_fila, "usuario": user_name, "navegador": navegador_escolhido.lower()}
                                 requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=3)
                                 st.success("Fila enviada!")
@@ -180,14 +209,14 @@ if tela_login():
                         novo_status = st.checkbox("Ativado", value=status_ativo, key=f"active_{idx}")
                         if novo_status != status_ativo:
                             dados_matriz[idx]["active"] = novo_status
-                            salvar_dados(dados_matriz); st.rerun()
+                            salvar_dados(dados_matriz)
+                            st.rerun()
                             
                     with col_acoes:
                         btn_c1, btn_c2 = st.columns(2)
                         with btn_c1:
                             if st.button("🚀", key=f"run_{idx}", use_container_width=True):
                                 try:
-                                    # Botão individual atualizado com navegador e utilizador
                                     payload = {"token": TOKEN, "comando": "individual", "index": idx, "usuario": user_name, "navegador": navegador_escolhido.lower()}
                                     requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=3)
                                     st.toast("Disparo iniciado!")
@@ -196,7 +225,8 @@ if tela_login():
                         with btn_c2:
                             if st.button("🗑️", key=f"del_{idx}", use_container_width=True):
                                 dados_matriz.pop(idx)
-                                salvar_dados(dados_matriz); st.rerun()
+                                salvar_dados(dados_matriz)
+                                st.rerun()
 
                     with st.expander("✏️ Editar Configurações"):
                         ed_col1, ed_col2 = st.columns(2)
@@ -211,10 +241,12 @@ if tela_login():
                             
                         if st.button("💾 Salvar Alterações", type="secondary", key=f"save_{idx}"):
                             dados_matriz[idx].update({'title': e_tit, 'url': e_url, 'destination': e_dest, 'group': e_grup, 'days': e_dias, 'times': [h.strip() for h in e_horas.split(",") if h.strip()]})
-                            salvar_dados(dados_matriz); st.success("Editado!"); st.rerun()
+                            salvar_dados(dados_matriz)
+                            st.success("Editado!")
+                            st.rerun()
 
-        # === ABA 1: CADASTRAR NOVO RELATÓRIO ===
-        with tabs[1]:
+        # === TELA 1: CADASTRAR NOVO RELATÓRIO ===
+        elif st.session_state.tela_atual == "➕ Cadastrar Novo Relatório":
             st.subheader("➕ Cadastro de Novo Relatório")
             with st.form("form_cadastro", clear_on_submit=True):
                 col_c1, col_c2 = st.columns(2)
@@ -237,10 +269,12 @@ if tela_login():
                     else:
                         lista_horas = [h.strip() for h in horas_input.split(",") if h.strip()]
                         dados_matriz.append({"title": novo_titulo, "url": nova_url, "keyword": nova_keyword, "destination": novo_destino, "admin": novo_admin, "group": novo_grupo, "active": True, "days": dias_selecionados, "times": lista_horas, "last_run": {}})
-                        if salvar_dados(dados_matriz): st.success("Cadastrado!"); st.rerun()
+                        if salvar_dados(dados_matriz): 
+                            st.success("Cadastrado!")
+                            st.rerun()
 
-        # === ABA 2: MONITORAR LOGS ===
-        with tabs[2]:
+        # === TELA 2: MONITORAR LOGS ===
+        elif st.session_state.tela_atual == "📜 Monitorar Logs":
             st.subheader("📜 Relatório de Atividades e Tarefas")
             st.info("Histórico estruturado de execução do robô na máquina Matriz.")
             
@@ -261,13 +295,11 @@ if tela_login():
                 linhas = logs_puros.strip().split('\n')
                 dados_tabela = []
                 
-                # --- A MEMÓRIA DO PAINEL BLINDADA ---
                 usuario_atual_memoria = "Sistema (Automático)" 
 
                 for linha in linhas:
                     if not linha.strip(): continue
 
-                    # Extração da data
                     match_data = re.search(r'(\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}|\d{2}/\d{2}\s\d{2}:\d{2}:\d{2})', linha)
                     if match_data:
                         data_hora = match_data.group(1)
@@ -276,26 +308,20 @@ if tela_login():
                         data_hora = "Sem data"
                         mensagem = linha.strip()
 
-                    # --- DETECÇÃO INTELIGENTE DO USUÁRIO ---
                     msg_lower = mensagem.lower()
                     
-                    # REGRA CORRIGIDA: Captura o nome em QUALQUER linha que tenha "operador:"
                     if "operador:" in msg_lower:
-                        import re
                         match = re.search(r'operador:\s*([^|]+)', mensagem, re.IGNORECASE)
                         if match:
                             nome_operador = match.group(1).strip()
-                            # Só muda a memória se não for o sistema automático
                             if "sistema" not in nome_operador.lower():
                                 usuario_atual_memoria = nome_operador
 
                     usuario_da_linha = usuario_atual_memoria
 
-                    # Zera a memória no final do processamento
                     if "encerrando" in msg_lower or "finalizado" in msg_lower or "fim do processamento" in msg_lower:
                         usuario_atual_memoria = "Sistema (Automático)"
 
-                    # --- IDENTIFICADOR DE STATUS ---
                     status = "Info ℹ️"
                     if "erro" in msg_lower or "falha" in msg_lower or "inesperadamente" in msg_lower:
                         status = "Erro ❌"
@@ -311,11 +337,9 @@ if tela_login():
                         "Status da Tarefa": status
                     })
 
-                # --- EXIBIÇÃO DA TABELA COM DUPLO FILTRO ---
                 if dados_tabela:
                     df_logs = pd.DataFrame(dados_tabela)
                     
-                    # Padroniza todas as datas para "DD/MM" (converte as de YYYY-MM-DD)
                     def padronizar_data(d):
                         if d == "Sem data": return d
                         data_curta = d.split(" ")[0]
@@ -326,11 +350,9 @@ if tela_login():
                         
                     df_logs['Apenas_Data'] = df_logs['Data/Hora'].apply(padronizar_data)
                     
-                    # Cria as listas pros menus suspensos
                     dias_disponiveis = ["Todos"] + df_logs['Apenas_Data'].unique().tolist()
                     usuarios_disponiveis = ["Todos"] + df_logs['Usuário Comando'].unique().tolist()
                     
-                    # Coloca os filtros lado a lado
                     col_filtro_dia, col_filtro_user, _ = st.columns([1, 1, 2])
                     
                     with col_filtro_dia:
@@ -339,39 +361,29 @@ if tela_login():
                     with col_filtro_user:
                         user_selecionado = st.selectbox("👤 Filtrar por Usuário", usuarios_disponiveis)
 
-                    # Aplica os dois filtros
                     df_filtrado = df_logs.copy()
                     if dia_selecionado != "Todos":
                         df_filtrado = df_filtrado[df_filtrado['Apenas_Data'] == dia_selecionado]
                     if user_selecionado != "Todos":
                         df_filtrado = df_filtrado[df_filtrado['Usuário Comando'] == user_selecionado]
 
-                    
-                    # 3. Exibição da Tabela Limpa
                     df_filtrado = df_filtrado.drop(columns=['Apenas_Data'])
                     st.dataframe(df_filtrado, use_container_width=True, hide_index=True)
 
-                    # --- FUNÇÃO DE LIMPEZA PARA O CSV ---
                     import unicodedata
-                    import re
 
                     def limpar_texto_csv(texto):
                         if not isinstance(texto, str): return texto
-                        # 1. Remove acentos (Ex: á -> a, ç -> c)
                         texto_sem_acento = ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn')
-                        # 2. Mantém apenas letras, números, espaços e pontuações básicas do teclado (remove emojis e símbolos)
                         texto_limpo = re.sub(r'[^\x20-\x7E]', '', texto_sem_acento)
                         return texto_limpo.strip()
 
-                    # Criamos uma cópia do DataFrame apenas para tratar os dados de exportação
                     df_exportar = df_filtrado.copy()
                     for col in df_exportar.columns:
                         df_exportar[col] = df_exportar[col].apply(limpar_texto_csv)
 
-                    # Gera o arquivo CSV usando a tabela limpa
                     csv = df_exportar.to_csv(index=False, sep=';', encoding='utf-8-sig')
                     
-                    # Nome do arquivo dinâmico
                     nome_arquivo = f"logs_{dia_selecionado.replace('/', '-')}"
                     if user_selecionado != "Todos":
                         nome_arquivo += f"_{user_selecionado.replace(' ', '')}"
@@ -386,8 +398,8 @@ if tela_login():
 
         # === ABAS EXCLUSIVAS ADMINISTRATIVAS ===
         if is_adm:
-            # === ABA 3: GESTÃO DE USUÁRIOS ===
-            with tabs[3]:
+            # === TELA 3: GESTÃO DE USUÁRIOS ===
+            if st.session_state.tela_atual == "👥 Controle de Usuarios":
                 st.subheader("👥 Gerenciamento de Usuários")
                 sub_abas = st.tabs(["🆕 Cadastrar Usuário", "✏️ Editar / Inativar / Resetar"])
                 
@@ -405,7 +417,8 @@ if tela_login():
                                 else:
                                     if auth.cadastrar_usuario(c_nome, c_email, c_senha, c_classe):
                                         st.success("🎉 Usuário criado com sucesso!")
-                                        time.sleep(1); st.rerun()
+                                        time.sleep(1)
+                                        st.rerun()
                             else:
                                 st.warning("Preencha todos os campos.")
 
@@ -420,7 +433,6 @@ if tela_login():
                         with st.form("form_edicao_usuario"):
                             st.markdown(f"### Editando Perfil: {dados_sel['email']}")
                             
-                            # Usamos .get('nome', '') para evitar o erro se o campo estiver vazio no banco
                             ed_nome = st.text_input("Alterar Nome", value=dados_sel.get('nome', ''))
                             ed_email = st.text_input("Alterar E-mail", value=dados_sel.get('email', ''))
                             ed_classe = st.selectbox("Alterar Perfil", ["user", "ADM"], index=0 if dados_sel.get('classe') == 'user' else 1)
@@ -433,22 +445,21 @@ if tela_login():
                                 if not ed_nome or not ed_email:
                                     st.error("Nome e E-mail não podem ficar vazios.")
                                 else:
-                                    # Aqui chamamos a função que ajustamos no auth.py
                                     auth.atualizar_usuario_completo(dados_sel['email'], ed_nome, ed_email, ed_classe, 1 if ed_ativo else 0)
                                     if nova_senha_reset:
                                         auth.redefinir_senha_usuario(ed_email, nova_senha_reset)
                                     st.success("✅ Cadastro atualizado!")
-                                    time.sleep(1); st.rerun()
+                                    time.sleep(1)
+                                    st.rerun()
                     else:
                         st.info("Nenhum usuário cadastrado para exibir.")
 
-            # === ABA 4: CONTROLE DA MATRIZ ===
-            with tabs[4]:
+            # === TELA 4: CONTROLE DA MATRIZ ===
+            elif st.session_state.tela_atual == "💀🔌 Controle Matriz":
                 st.markdown("### ⚙️ Centro de Controle da Matriz")
                 st.write("Gerenciamento crítico de energia e conexões remotas.")
                 st.divider()
                 
-                # --- CARDS DE DESLIGAMENTO ---
                 col1, col2 = st.columns(2)
                 
                 with col1:
@@ -477,22 +488,21 @@ if tela_login():
                 
                 st.divider()
                 
-                # --- LOGIN MANUAL NAVEGADOR ---
                 st.markdown("### 🔑 Credenciais e Login Manual")
                 st.write("Abra o navegador fisicamente na máquina matriz para ler o QR Code ou logar.")
 
-                navegador_escolhido = st.radio("🌐 Selecione o Navegador da Automação:", ["Firefox", "Chrome"], horizontal=True)
+                navegador_escolhido_manual = st.radio("🌐 Selecione o Navegador da Automação:", ["Firefox", "Chrome"], horizontal=True, key="nav_manual")
 
                 col_wpp, col_pbi = st.columns(2)
                 
                 with col_wpp:
                     if st.button("💬 Logar WhatsApp", use_container_width=True):
-                        payload = {"token": TOKEN, "site": "whatsapp", "navegador": navegador_escolhido.lower()}
+                        payload = {"token": TOKEN, "site": "whatsapp", "navegador": navegador_escolhido_manual.lower()}
                         requests.post(f"{URL_BASE}/abrir_site", json=payload)
                         st.info("Navegador aberto na Matriz.")
                         
                 with col_pbi:
                     if st.button("📊 Logar Power BI", use_container_width=True):
-                        payload = {"token": TOKEN, "site": "powerbi", "navegador": navegador_escolhido.lower()}
+                        payload = {"token": TOKEN, "site": "powerbi", "navegador": navegador_escolhido_manual.lower()}
                         requests.post(f"{URL_BASE}/abrir_site", json=payload)
                         st.info("Navegador aberto na Matriz.")
