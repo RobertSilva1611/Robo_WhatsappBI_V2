@@ -8,7 +8,7 @@ import re
 # ==========================================
 # 1. CONFIGURAÇÃO DA PÁGINA E ESTADOS
 # ==========================================
-st.set_page_config(page_title="Envio B.I. - Dashboard Web", layout="wide")
+st.set_page_config(page_title="Envio B.I. - Dashboard Web", layout="wide", page_icon="online-analytical.png")
 
 # Inicia o banco de dados de segurança e executa migrations se necessário
 auth.iniciar_db()
