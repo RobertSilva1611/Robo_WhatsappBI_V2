@@ -106,14 +106,10 @@ def tela_login():
 # ==========================================
 if tela_login():
     
-    # --- INTERFACE DE CONEXÃO DO NGROK NA SIDEBAR ---
-    st.sidebar.markdown("### 🌐 Conexão com a Matriz")
-    st.session_state.url_ngrok = st.sidebar.text_input(
-        "Insira a URL do Ngrok Atual:", 
-        value="https://these-underfoot-radar.ngrok-free.dev",
-        placeholder="https://xxx.ngrok-free.dev"
-    ).strip().rstrip('/')
-
+    # --- CONEXÃO OCULTA EM SEGUNDO PLANO ---
+    if "url_ngrok" not in st.session_state:
+        st.session_state.url_ngrok = "https://these-underfoot-radar.ngrok-free.dev"
+        
     URL_BASE = st.session_state.url_ngrok
 
     dados_matriz = buscar_dados()
@@ -458,8 +454,21 @@ if tela_login():
             elif st.session_state.tela_atual == "💀🔌 Controle Matriz":
                 st.markdown("### ⚙️ Centro de Controle da Matriz")
                 st.write("Gerenciamento crítico de energia e conexões remotas.")
-                st.divider()
                 
+                # --- O CAMPO AGORA FICA AQUI, PRIVADO PARA O ADM ---
+                st.markdown("---")
+                nova_url = st.text_input(
+                    "🌐 Atualizar URL do Ngrok da Matriz:", 
+                    value=st.session_state.url_ngrok,
+                    placeholder="https://xxx.ngrok-free.dev"
+                ).strip().rstrip('/')
+                
+                if nova_url != st.session_state.url_ngrok:
+                    st.session_state.url_ngrok = nova_url
+                    st.rerun()
+                st.markdown("---")
+                
+                # --- CARDS DE DESLIGAMENTO CONTINUAM ABAIXO ---
                 col1, col2 = st.columns(2)
                 
                 with col1:
