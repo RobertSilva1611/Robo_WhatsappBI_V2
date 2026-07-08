@@ -229,6 +229,7 @@ if tela_login():
                         with ed_col1:
                             e_tit = st.text_input("Título", value=relatorio.get('title', ''), key=f"etit_{idx}")
                             e_url = st.text_input("Link PowerBI", value=relatorio.get('url', ''), key=f"eurl_{idx}")
+                            e_key = st.text_input("Aba PowerBI (Keyword)", value=relatorio.get('keyword', ''), key=f"ekey_{idx}")
                             e_dest = st.text_input("Destinatário Whats", value=relatorio.get('destination', ''), key=f"edest_{idx}")
                         with ed_col2:
                             e_grup = st.text_input("Grupo", value=relatorio.get('group', ''), key=f"egrup_{idx}")
@@ -236,7 +237,7 @@ if tela_login():
                             e_horas = st.text_input("Horários", value=", ".join(relatorio.get("times", [])), key=f"ehoras_{idx}")
                             
                         if st.button("💾 Salvar Alterações", type="secondary", key=f"save_{idx}"):
-                            dados_matriz[idx].update({'title': e_tit, 'url': e_url, 'destination': e_dest, 'group': e_grup, 'days': e_dias, 'times': [h.strip() for h in e_horas.split(",") if h.strip()]})
+                            dados_matriz[idx].update({'title': e_tit, 'url': e_url,'keyword': e_key, 'destination': e_dest, 'group': e_grup, 'days': e_dias, 'times': [h.strip() for h in e_horas.split(",") if h.strip()]})
                             salvar_dados(dados_matriz)
                             st.success("Editado!")
                             st.rerun()
