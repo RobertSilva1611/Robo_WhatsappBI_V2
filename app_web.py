@@ -197,9 +197,9 @@ if tela_login():
                 with st.container(border=True):
                     col_info, col_dias, col_acoes = st.columns([4, 2, 2])
                         with col_info:
-                        st.markdown(f"#### **{relatorio.get('title', 'Sem Título')}**")
-                        # --- LINHA ATUALIZADA PARA MOSTRAR A ABA (KEYWORD) ---
-                        st.caption(f"**Grupo:** {relatorio.get('group', '')} | **Aba:** {relatorio.get('keyword', '-')} | **Destino:** {relatorio.get('destination', '')}")
+                            st.markdown(f"#### **{relatorio.get('title', 'Sem Título')}**")
+                            # --- LINHA ATUALIZADA PARA MOSTRAR A ABA (KEYWORD) ---
+                            st.caption(f"**Grupo:** {relatorio.get('group', '')} | **Aba:** {relatorio.get('keyword', '-')} | **Destino:** {relatorio.get('destination', '')}")
                     with col_dias:
                         st.caption("**Horários:** " + ", ".join(relatorio.get("times", [])))
                         status_ativo = relatorio.get("active", True)
