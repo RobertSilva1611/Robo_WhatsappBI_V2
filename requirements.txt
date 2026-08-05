@@ -1,3 +1,4 @@
 streamlit
 pandas
 requests
+starlette<1.4.0
