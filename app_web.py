@@ -42,6 +42,25 @@ def salvar_dados(novos_dados):
     except:
         return False
 
+def buscar_feriados():
+    if "url_ngrok" not in st.session_state or not st.session_state.url_ngrok:
+        return None
+    try:
+        req = requests.get(f"{st.session_state.url_ngrok}/feriados", params={"token": TOKEN}, timeout=5)
+        return req.json() if req.status_code == 200 else None
+    except:
+        return None
+
+def gerenciar_feriado(payload):
+    if "url_ngrok" not in st.session_state or not st.session_state.url_ngrok:
+        return False
+    try:
+        payload_completo = {"token": TOKEN, **payload}
+        res = requests.post(f"{st.session_state.url_ngrok}/gerenciar_feriado", json=payload_completo, timeout=5)
+        return res.status_code == 200
+    except:
+        return False
+
 # ==========================================
 # 3. SISTEMA DE LOGIN SEGURO
 # ==========================================
@@ -114,8 +133,6 @@ if tela_login():
 
     dados_matriz = buscar_dados()
     user_name = st.session_state['user_data'].get('nome', 'Usuário')
-    user_class = st.session_state['user_data'].get('classe', 'user').lower()
-    is_adm = 'adm' in str(user_class).lower()
 
     if dados_matriz is None:
         st.error("❌ Conexão perdida com a Matriz. Verifique se o robô local está rodando e se a URL do Ngrok na barra lateral está correta.")
@@ -133,11 +150,16 @@ if tela_login():
                 except:
                     st.sidebar.error("Matriz não respondeu.")
 
-        # --- MENU DE NAVEGAÇÃO INTERNO VIA SIDEBAR E STATE ---
+        # --- MENU DE NAVEGAÇÃO INTERNO VIA SIDEBAR E STATE (LIBERADO PARA TODOS) ---
         st.sidebar.markdown("### 🗺️ Menu de Navegação")
-        lista_abas = ["📋 Relatórios Cadastrados", "➕ Cadastrar Novo Relatório", "📜 Monitorar Logs"]
-        if is_adm:
-            lista_abas.extend(["👥 Controle de Usuarios", "💀🔌 Controle Matriz"])
+        lista_abas = [
+            "📋 Relatórios Cadastrados",
+            "➕ Cadastrar Novo Relatório",
+            "📜 Monitorar Logs",
+            "📅 Feriados",
+            "👥 Controle de Usuarios",
+            "💀🔌 Controle Matriz"
+        ]
             
         # Garante que o index reflita sempre o estado correto da memória
         if st.session_state.tela_atual not in lista_abas:
@@ -197,9 +219,8 @@ if tela_login():
                 with st.container(border=True):
                     col_info, col_dias, col_acoes = st.columns([4, 2, 2])
                     with col_info:
-                            st.markdown(f"#### **{relatorio.get('title', 'Sem Título')}**")
-                            # --- LINHA ATUALIZADA PARA MOSTRAR A ABA (KEYWORD) ---
-                            st.caption(f"**Grupo:** {relatorio.get('group', '')} | **Aba:** {relatorio.get('keyword', '-')} | **Destino:** {relatorio.get('destination', '')}")
+                        st.markdown(f"#### **{relatorio.get('title', 'Sem Título')}**")
+                        st.caption(f"**Grupo:** {relatorio.get('group', '')} | **Aba:** {relatorio.get('keyword', '-')} | **Destino:** {relatorio.get('destination', '')}")
                     with col_dias:
                         st.caption("**Horários:** " + ", ".join(relatorio.get("times", [])))
                         status_ativo = relatorio.get("active", True)
@@ -238,7 +259,7 @@ if tela_login():
                             e_horas = st.text_input("Horários", value=", ".join(relatorio.get("times", [])), key=f"ehoras_{idx}")
                             
                         if st.button("💾 Salvar Alterações", type="secondary", key=f"save_{idx}"):
-                            dados_matriz[idx].update({'title': e_tit, 'url': e_url,'keyword': e_key, 'destination': e_dest, 'group': e_grup, 'days': e_dias, 'times': [h.strip() for h in e_horas.split(",") if h.strip()]})
+                            dados_matriz[idx].update({'title': e_tit, 'url': e_url, 'keyword': e_key, 'destination': e_dest, 'group': e_grup, 'days': e_dias, 'times': [h.strip() for h in e_horas.split(",") if h.strip()]})
                             salvar_dados(dados_matriz)
                             st.success("Editado!")
                             st.rerun()
@@ -394,126 +415,208 @@ if tela_login():
                         type="primary"
                     )
 
-        # === ABAS EXCLUSIVAS ADMINISTRATIVAS ===
-        if is_adm:
-            # === TELA 3: GESTÃO DE USUÁRIOS ===
-            if st.session_state.tela_atual == "👥 Controle de Usuarios":
-                st.subheader("👥 Gerenciamento de Usuários")
-                sub_abas = st.tabs(["🆕 Cadastrar Usuário", "✏️ Editar / Inativar / Resetar"])
-                
-                with sub_abas[0]:
-                    with st.form("cadastro_novo_usuario_completo", clear_on_submit=True):
-                        c_nome = st.text_input("Nome Completo")
-                        c_email = st.text_input("E-mail corporativo")
-                        c_senha = st.text_input("Senha Inicial", type="password")
-                        c_classe = st.selectbox("Perfil de Acesso", ["user", "ADM"])
-                        
-                        if st.form_submit_button("💾 Salvar Novo Usuário"):
-                            if c_nome and c_email and c_senha:
-                                if c_email.lower().strip() in auth.listar_usuarios():
-                                    st.error("❌ Erro: Este e-mail já está cadastrado no sistema.")
-                                else:
-                                    if auth.cadastrar_usuario(c_nome, c_email, c_senha, c_classe):
-                                        st.success("🎉 Usuário criado com sucesso!")
-                                        time.sleep(1)
-                                        st.rerun()
-                            else:
-                                st.warning("Preencha todos os campos.")
+        # === TELA 3: GESTÃO DE FERIADOS ===
+        elif st.session_state.tela_atual == "📅 Feriados":
+            st.subheader("📅 Gestão de Feriados e Datas Bloqueadas")
+            st.info("Em datas com bloqueio ativo, o robô suspende os envios automáticos e manuais.")
 
-                with sub_abas[1]:
-                    usuarios_lista = auth.listar_usuarios_detalhes() 
-                    if usuarios_lista:
-                        opcoes_usuarios = {u['email']: f"{u['email']} (Permissão: {u['classe']})" for u in usuarios_lista}
-                        user_sel_email = st.selectbox("Selecione o usuário para gerenciar:", list(opcoes_usuarios.keys()), format_func=lambda x: opcoes_usuarios[x])
-                        
-                        dados_sel = next(item for item in usuarios_lista if item["email"] == user_sel_email)
-                        
-                        with st.form("form_edicao_usuario"):
-                            st.markdown(f"### Editando Perfil: {dados_sel['email']}")
-                            
-                            ed_nome = st.text_input("Alterar Nome", value=dados_sel.get('nome', ''))
-                            ed_email = st.text_input("Alterar E-mail", value=dados_sel.get('email', ''))
-                            ed_classe = st.selectbox("Alterar Perfil", ["user", "ADM"], index=0 if dados_sel.get('classe') == 'user' else 1)
-                            ed_ativo = st.checkbox("Usuário Ativo", value=bool(dados_sel.get('ativo', 1)))
-                            
-                            st.markdown("---")
-                            nova_senha_reset = st.text_input("Forçar Nova Senha", type="password")
-                            
-                            if st.form_submit_button("💾 Aplicar Modificações"):
-                                if not ed_nome or not ed_email:
-                                    st.error("Nome e E-mail não podem ficar vazios.")
-                                else:
-                                    auth.atualizar_usuario_completo(dados_sel['email'], ed_nome, ed_email, ed_classe, 1 if ed_ativo else 0)
-                                    if nova_senha_reset:
-                                        auth.redefinir_senha_usuario(ed_email, nova_senha_reset)
-                                    st.success("✅ Cadastro atualizado!")
+            col_top1, _ = st.columns([1, 3])
+            with col_top1:
+                if st.button("🔄 Atualizar Lista", use_container_width=True):
+                    st.rerun()
+
+            with st.form("form_feriado", clear_on_submit=True):
+                st.markdown("**➕ Cadastrar ou Atualizar Data**")
+                c_f1, c_f2, c_f3 = st.columns([1.2, 2.3, 1.5])
+                with c_f1:
+                    data_feriado = st.date_input("Data", format="DD/MM/YYYY")
+                with c_f2:
+                    desc_feriado = st.text_input("Descrição", placeholder="Ex: Emenda / Recesso / Feriado")
+                with c_f3:
+                    tipo_feriado = st.selectbox("Tipo", ["Nacional", "Estadual", "Municipal", "Empresa / Recesso"])
+
+                if st.form_submit_button("💾 Salvar Feriado", type="primary"):
+                    if not desc_feriado.strip():
+                        st.error("Informe a descrição do feriado.")
+                    else:
+                        ok = gerenciar_feriado({
+                            "acao": "salvar",
+                            "data": data_feriado.strftime("%Y-%m-%d"),
+                            "descricao": desc_feriado.strip(),
+                            "tipo": tipo_feriado,
+                            "ativo": 1
+                        })
+                        if ok:
+                            st.success("Feriado salvo com sucesso!")
+                            time.sleep(0.5)
+                            st.rerun()
+                        else:
+                            st.error("Erro ao salvar feriado na Matriz.")
+
+            st.divider()
+
+            feriados_lista = buscar_feriados()
+            if feriados_lista is None:
+                st.warning("Não foi possível carregar os feriados da Matriz.")
+            elif len(feriados_lista) == 0:
+                st.info("Nenhum feriado cadastrado no CSV.")
+            else:
+                filtro_tipo = st.selectbox(
+                    "Filtrar por tipo:",
+                    ["Todos"] + sorted(list(set(f.get("tipo", "Outros") for f in feriados_lista)))
+                )
+
+                for idx, fer in enumerate(feriados_lista):
+                    if filtro_tipo != "Todos" and fer.get("tipo") != filtro_tipo:
+                        continue
+
+                    data_iso = fer.get("data", "")
+                    partes = data_iso.split("-")
+                    data_br = f"{partes[2]}/{partes[1]}/{partes[0]}" if len(partes) == 3 else data_iso
+
+                    with st.container(border=True):
+                        col_d, col_info, col_ativo, col_del = st.columns([1.5, 4, 1.5, 1])
+                        with col_d:
+                            st.markdown(f"**{data_br}**")
+                            st.caption(fer.get("tipo", ""))
+                        with col_info:
+                            st.markdown(fer.get("descricao", ""))
+                        with col_ativo:
+                            ativo_atual = bool(fer.get("ativo", True))
+                            novo_ativo = st.checkbox("Ativo", value=ativo_atual, key=f"fer_ativo_{data_iso}_{idx}")
+                            if novo_ativo != ativo_atual:
+                                gerenciar_feriado({
+                                    "acao": "salvar",
+                                    "data": data_iso,
+                                    "descricao": fer.get("descricao", ""),
+                                    "tipo": fer.get("tipo", "Nacional"),
+                                    "ativo": 1 if novo_ativo else 0
+                                })
+                                st.rerun()
+                        with col_del:
+                            if st.button("🗑️", key=f"fer_del_{data_iso}_{idx}", use_container_width=True):
+                                gerenciar_feriado({
+                                    "acao": "excluir",
+                                    "data": data_iso
+                                })
+                                st.rerun()
+
+        # === TELA 4: GESTÃO DE USUÁRIOS ===
+        elif st.session_state.tela_atual == "👥 Controle de Usuarios":
+            st.subheader("👥 Gerenciamento de Usuários")
+            sub_abas = st.tabs(["🆕 Cadastrar Usuário", "✏️ Editar / Inativar / Resetar"])
+            
+            with sub_abas[0]:
+                with st.form("cadastro_novo_usuario_completo", clear_on_submit=True):
+                    c_nome = st.text_input("Nome Completo")
+                    c_email = st.text_input("E-mail corporativo")
+                    c_senha = st.text_input("Senha Inicial", type="password")
+                    c_classe = st.selectbox("Perfil de Acesso", ["user", "ADM"])
+                    
+                    if st.form_submit_button("💾 Salvar Novo Usuário"):
+                        if c_nome and c_email and c_senha:
+                            if c_email.lower().strip() in auth.listar_usuarios():
+                                st.error("❌ Erro: Este e-mail já está cadastrado no sistema.")
+                            else:
+                                if auth.cadastrar_usuario(c_nome, c_email, c_senha, c_classe):
+                                    st.success("🎉 Usuário criado com sucesso!")
                                     time.sleep(1)
                                     st.rerun()
-                    else:
-                        st.info("Nenhum usuário cadastrado para exibir.")
+                        else:
+                            st.warning("Preencha todos os campos.")
 
-            # === TELA 4: CONTROLE DA MATRIZ ===
-            elif st.session_state.tela_atual == "💀🔌 Controle Matriz":
-                st.markdown("### ⚙️ Centro de Controle da Matriz")
-                st.write("Gerenciamento crítico de energia e conexões remotas.")
-                
-                # --- O CAMPO AGORA FICA AQUI, PRIVADO PARA O ADM ---
-                st.markdown("---")
-                nova_url = st.text_input(
-                    "🌐 Atualizar URL do Ngrok da Matriz:", 
-                    value=st.session_state.url_ngrok,
-                    placeholder="https://xxx.ngrok-free.dev"
-                ).strip().rstrip('/')
-                
-                if nova_url != st.session_state.url_ngrok:
-                    st.session_state.url_ngrok = nova_url
-                    st.rerun()
-                st.markdown("---")
-                
-                # --- CARDS DE DESLIGAMENTO CONTINUAM ABAIXO ---
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    with st.container(border=True):
-                        st.markdown("####  ❌💻 Servidor & Ngrok")
-                        st.caption("Encerra a automação e o túnel de conexão.")
-                        if st.button("Desligar Servidor Matriz", use_container_width=True, type="secondary"):
-                            try:
-                                requests.post(f"{URL_BASE}/desligar_servidor", json={"token": TOKEN}, timeout=2)
-                                st.warning("⏳ Comando enviado com sucesso!")
-                            except:
-                                st.warning("⏳ Comando disparado (Conexão cortada).")
-
-                with col2:
-                    with st.container(border=True):
-                        st.markdown("#### 💀🔌 Máquina Física (Windows)")
-                        st.caption("Desliga o computador host imediatamente.")
-                        if st.button("DESLIGAR WINDOWS AGORA", use_container_width=True, type="primary"):
-                            try:
-                                requests.post(f"{URL_BASE}/desligar_maquina", json={"token": TOKEN}, timeout=2)
-                                st.error("💀 O Windows iniciará o desligamento em instantes.")
-                            except:
-                                st.error("💀 Comando disparado (Conexão cortada).")
-                
-                st.info("💡 **Dica:** O desligamento da máquina física é irreversível. Certifique-se de salvar todas as planilhas abertas na Matriz antes de prosseguir.")
-                
-                st.divider()
-                
-                st.markdown("### 🔑 Credenciais e Login Manual")
-                st.write("Abra o navegador fisicamente na máquina matriz para ler o QR Code ou logar.")
-
-                navegador_escolhido_manual = st.radio("🌐 Selecione o Navegador da Automação:", ["Firefox", "Chrome"], horizontal=True, key="nav_manual")
-
-                col_wpp, col_pbi = st.columns(2)
-                
-                with col_wpp:
-                    if st.button("💬 Logar WhatsApp", use_container_width=True):
-                        payload = {"token": TOKEN, "site": "whatsapp", "navegador": navegador_escolhido_manual.lower()}
-                        requests.post(f"{URL_BASE}/abrir_site", json=payload)
-                        st.info("Navegador aberto na Matriz.")
+            with sub_abas[1]:
+                usuarios_lista = auth.listar_usuarios_detalhes() 
+                if usuarios_lista:
+                    opcoes_usuarios = {u['email']: f"{u['email']} (Permissão: {u['classe']})" for u in usuarios_lista}
+                    user_sel_email = st.selectbox("Selecione o usuário para gerenciar:", list(opcoes_usuarios.keys()), format_func=lambda x: opcoes_usuarios[x])
+                    
+                    dados_sel = next(item for item in usuarios_lista if item["email"] == user_sel_email)
+                    
+                    with st.form("form_edicao_usuario"):
+                        st.markdown(f"### Editando Perfil: {dados_sel['email']}")
                         
-                with col_pbi:
-                    if st.button("📊 Logar Power BI", use_container_width=True):
-                        payload = {"token": TOKEN, "site": "powerbi", "navegador": navegador_escolhido_manual.lower()}
-                        requests.post(f"{URL_BASE}/abrir_site", json=payload)
-                        st.info("Navegador aberto na Matriz.")
+                        ed_nome = st.text_input("Alterar Nome", value=dados_sel.get('nome', ''))
+                        ed_email = st.text_input("Alterar E-mail", value=dados_sel.get('email', ''))
+                        ed_classe = st.selectbox("Alterar Perfil", ["user", "ADM"], index=0 if dados_sel.get('classe') == 'user' else 1)
+                        ed_ativo = st.checkbox("Usuário Ativo", value=bool(dados_sel.get('ativo', 1)))
+                        
+                        st.markdown("---")
+                        nova_senha_reset = st.text_input("Forçar Nova Senha", type="password")
+                        
+                        if st.form_submit_button("💾 Aplicar Modificações"):
+                            if not ed_nome or not ed_email:
+                                st.error("Nome e E-mail não podem ficar vazios.")
+                            else:
+                                auth.atualizar_usuario_completo(dados_sel['email'], ed_nome, ed_email, ed_classe, 1 if ed_ativo else 0)
+                                if nova_senha_reset:
+                                    auth.redefinir_senha_usuario(ed_email, nova_senha_reset)
+                                st.success("✅ Cadastro atualizado!")
+                                time.sleep(1)
+                                st.rerun()
+                else:
+                    st.info("Nenhum usuário cadastrado para exibir.")
+
+        # === TELA 5: CONTROLE DA MATRIZ ===
+        elif st.session_state.tela_atual == "💀🔌 Controle Matriz":
+            st.markdown("### ⚙️ Centro de Controle da Matriz")
+            st.write("Gerenciamento crítico de energia e conexões remotas.")
+            
+            st.markdown("---")
+            nova_url = st.text_input(
+                "🌐 Atualizar URL do Ngrok da Matriz:", 
+                value=st.session_state.url_ngrok,
+                placeholder="https://xxx.ngrok-free.dev"
+            ).strip().rstrip('/')
+            
+            if nova_url != st.session_state.url_ngrok:
+                st.session_state.url_ngrok = nova_url
+                st.rerun()
+            st.markdown("---")
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                with st.container(border=True):
+                    st.markdown("####  ❌💻 Servidor & Ngrok")
+                    st.caption("Encerra a automação e o túnel de conexão.")
+                    if st.button("Desligar Servidor Matriz", use_container_width=True, type="secondary"):
+                        try:
+                            requests.post(f"{URL_BASE}/desligar_servidor", json={"token": TOKEN}, timeout=2)
+                            st.warning("⏳ Comando enviado com sucesso!")
+                        except:
+                            st.warning("⏳ Comando disparado (Conexão cortada).")
+
+            with col2:
+                with st.container(border=True):
+                    st.markdown("#### 💀🔌 Máquina Física (Windows)")
+                    st.caption("Desliga o computador host imediatamente.")
+                    if st.button("DESLIGAR WINDOWS AGORA", use_container_width=True, type="primary"):
+                        try:
+                            requests.post(f"{URL_BASE}/desligar_maquina", json={"token": TOKEN}, timeout=2)
+                            st.error("💀 O Windows iniciará o desligamento em instantes.")
+                        except:
+                            st.error("💀 Comando disparado (Conexão cortada).")
+            
+            st.info("💡 **Dica:** O desligamento da máquina física é irreversível. Certifique-se de salvar todas as planilhas abertas na Matriz antes de prosseguir.")
+            
+            st.divider()
+            
+            st.markdown("### 🔑 Credenciais e Login Manual")
+            st.write("Abra o navegador fisicamente na máquina matriz para ler o QR Code ou logar.")
+
+            navegador_escolhido_manual = st.radio("🌐 Selecione o Navegador da Automação:", ["Firefox", "Chrome"], horizontal=True, key="nav_manual")
+
+            col_wpp, col_pbi = st.columns(2)
+            
+            with col_wpp:
+                if st.button("💬 Logar WhatsApp", use_container_width=True):
+                    payload = {"token": TOKEN, "site": "whatsapp", "navegador": navegador_escolhido_manual.lower()}
+                    requests.post(f"{URL_BASE}/abrir_site", json=payload)
+                    st.info("Navegador aberto na Matriz.")
+                    
+            with col_pbi:
+                if st.button("📊 Logar Power BI", use_container_width=True):
+                    payload = {"token": TOKEN, "site": "powerbi", "navegador": navegador_escolhido_manual.lower()}
+                    requests.post(f"{URL_BASE}/abrir_site", json=payload)
+                    st.info("Navegador aberto na Matriz.")
