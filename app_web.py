@@ -201,14 +201,30 @@ if tela_login():
                     
                     if st.button(f"📤 Enviar Fila ({len(indices_fila)} relatórios)", type="primary", use_container_width=True, disabled=len(indices_fila)==0):
                         with st.spinner("Transmitindo fila..."):
+                            enviado_ok = False
                             try:
-                                payload = {"token": TOKEN, "comando": "lote", "indices": indices_fila, "usuario": user_name, "navegador": navegador_escolhido.lower()}
-                                requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=3)
-                                st.success("Fila enviada!")
-                                time.sleep(2)
-                                st.rerun()
-                            except:
-                                st.error("Erro ao conectar à Matriz.")
+                                payload = {
+                                    "token": TOKEN,
+                                    "comando": "lote",
+                                    "indices": indices_fila,
+                                    "usuario": user_name,
+                                    "navegador": navegador_escolhido.lower()
+                                }
+                                res = requests.post(f"{URL_BASE}/disparar_robo", json=payload, timeout=15)
+                                if res.status_code == 200:
+                                    enviado_ok = True
+                                else:
+                                    st.error(f"A Matriz recusou o comando (Status {res.status_code}).")
+                            except requests.exceptions.Timeout:
+                                st.error("Tempo esgotado (15s): a Matriz demorou para responder.")
+                            except Exception as e:
+                                st.error(f"Erro ao conectar à Matriz: {e}")
+
+                        # Fica FORA do try/except para não disparar o bloco de erro
+                        if enviado_ok:
+                            st.success("Fila enviada!")
+                            time.sleep(1.5)
+                            st.rerun()
 
             st.divider()
 
