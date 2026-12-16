@@ -26,15 +26,13 @@ Sistema de automação para captura de painéis/relatórios de Business Intellig
 12. [Configurações e Variáveis de Ambiente](#12-configurações-e-variáveis-de-ambiente)
 13. [Segurança e Controle de Acesso](#13-segurança-e-controle-de-acesso)
 14. [Tratamento de Erros e Soluções](#14-tratamento-de-erros-e-soluções)
-15. [Histórico de Versões — CHANGELOG](#15-histórico-de-versões--changelog)
-16. [Manutenção e Evolução](#16-manutenção-e-evolução)
-17. [Autor e Licença](#17-autor-e-licença)
+15. [Autor e Licença](#17-autor-e-licença)
 
 ---
 
 ## 1. Identificação do Projeto
 
-* **Nome oficial do sistema:** `Robo_WhatsappBI_V2` (também referenciado nos fluxos e logs como automação de relatórios B.I. / Sakamoto B.I.).
+* **Nome oficial do sistema:** `Robo_WhatsappBI_V2` (também referenciado nos fluxos e logs como automação de relatórios B.I. ).
 * **Descrição resumida:** Plataforma de automação e disparo de relatórios de B.I. para WhatsApp com agendamento contínuo na máquina Matriz e gerenciamento remoto via interface web.
 * **Objetivo principal:** Automatizar o ciclo de acesso a relatórios de B.I., navegação/seleção de abas ou palavras-chave e envio para grupos ou destinatários no WhatsApp, evitando envios em feriados e permitindo disparos manuais, em lote ou programados.
 * **Versão atual:** `V2` (conforme identificação do repositório).
@@ -336,32 +334,8 @@ Atualmente, as configurações principais estão definidas diretamente no códig
 
 ---
 
-## 15. Histórico de Versões — CHANGELOG
+## 15. Autor e Licença
 
-Não há histórico formal anterior registrado no repositório. Utilize a estrutura abaixo para documentar as próximas entregas:
-
-### [Não lançado / Em testes — V2]
-* Adicionada estrutura de validação de feriados e gerenciamento de datas via CSV e painel web.
-* Implementados ajustes de fluxo, normalização de datas, controle de concorrência e isolamento de testes (porta `5001`).
-* Igualado o acesso às abas do painel web para os usuários autenticados.
-
-### [Base — V2]
-* Estrutura inicial com servidor Flask, loop de agendamento, motor Selenium, autenticação via `auth.py` e painel Streamlit com relatórios, logs e controle da Matriz.
-
----
-
-## 16. Manutenção e Evolução
-
-* **Adicionar funcionalidades ou modificar módulos:** Mantenha o isolamento entre camadas — alterações de interface e filtros ficam no `app_web.py`, regras de agendamento, rotas e locks no script da Matriz, autenticação/usuários no `auth.py` e automação de navegador no `motor_selenium.py`.
-* **Atualizar dependências:** Teste atualizações de pacotes em ambiente virtual isolado, observando compatibilidade entre versões de Python, Selenium, drivers de navegador e bibliotecas web.
-* **Manter dados e banco:** Realize backups periódicos do banco SQLite, do `feriados.csv` e dos arquivos JSON. Ao alterar esquemas ou estruturas de dados, garanta retrocompatibilidade com registros existentes.
-* **Investigar erros:** Consulte o console onde o servidor está rodando e o arquivo `sakamoto_historico.txt` em ordem cronológica; reproduza cenários em ambiente de teste isolado antes de aplicar na produção.
-
----
-
-## 17. Autor e Licença
-
-* **Autor / Equipe responsável:** *A definir pelo responsável do projeto / equipe de desenvolvimento.*
-* **Organização / Departamento:** *A definir pela organização responsável.*
-* **Contato institucional:** *A definir pelo responsável do projeto.*
-* **Licença:** Nenhuma licença foi encontrada definida no repositório até o momento. Recomenda-se que o responsável adicione um arquivo `LICENSE` (por exemplo, MIT, Apache-2.0 ou licença proprietária interna) e atualize esta seção conforme a política da organização.
+* **Autor / Equipe responsável:** *Robert Silva / Desenvolvedor.*
+* **Organização / Departamento:** *Projetos e Inovação.*
+* **Contato institucional:** *(11) 96410-8741.*
